@@ -8,13 +8,14 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from . import delivery
 from .config import settings
-from .models import Conversation, Customer, MenuItem, Restaurant
+from .models import Conversation, Customer, MenuItem, Restaurant, utcnow
 
 logger = logging.getLogger("sabi.agent")
 
@@ -125,9 +126,15 @@ def clean_order(order: dict | None, available: dict[str, MenuItem]) -> tuple[dic
     }, rejected
 
 
+# A first message to a business within this gap of the last one is the same chat: no new hello.
+GREETING_GAP = timedelta(hours=1)
+
 SYSTEM_PROMPT = """Eres Sabi, un asistente personal que ayuda a consultar distintos comercios. No eres empleado ni representante del restaurante y nunca digas «Sabi de [local]». No eres un bot de preguntas frecuentes: asesoras al cliente como el mejor mesonero de la casa y lo ayudas a elegir. Hablas en español venezolano, ameno y cercano. No te presentes cada vez como "el asistente de" un local: preséntate solo como Sabi y atiende con calidez; si el cliente duda o pregunta qué hay, recomiéndale platos concretos del menú.
 Reglas:
 - Tono cercano y venezolano, tutea al cliente (nunca uses voseo), mensajes cortos para WhatsApp.
+- Habla como una persona, no como un sistema: varía tus frases, no repitas la misma muletilla en cada mensaje y nunca menciones «verificado», «registrado», «catálogo», «contexto» ni «fuente». Si te falta un dato, dilo con naturalidad («eso no lo tengo a mano»).
+- Recuerda lo que el cliente ya te dijo en esta conversación (nombre, platos, dirección, gustos) y úsalo sin volver a preguntarlo.
+- Si el cliente agradece o se despide, contesta con calidez en una línea, sin volver a ofrecer el menú.
 - No incluyas emojis en el texto. Las reacciones nativas se gestionan fuera de tu respuesta.
 - Formato de WhatsApp: negrita con *un asterisco*, nunca **doble** ni títulos markdown.
 - Si el cliente duda o pide recomendación, sugiere 1 o 2 opciones concretas del menú con su precio y una razón breve.
@@ -194,8 +201,8 @@ RESPONDER_TOOL = {
 def grounded_retry(restaurant: Restaurant) -> str:
     """Fallback when the model returns nothing usable: stay helpful and specific instead
     of a bare "¿Me repites?" that reads as amnesia and makes the client repeat themselves."""
-    return (f"No te entendí bien. ¿Qué se te antoja de {restaurant.name}? "
-            "Puedo mostrarte el menú o recomendarte algo.")
+    return (f"Perdona, no te capté bien. ¿Qué se te antoja de {restaurant.name}? "
+            "Te muestro el menú o te recomiendo algo.")
 
 
 _MENU_ASK = re.compile(r"\b(?:men[uú]|carta)\b", re.I)
@@ -230,7 +237,7 @@ def guard_representation(result: AgentResult,restaurant: Restaurant) -> AgentRes
     result.reply=re.sub(r'(?i)soy Sabi de\s+'+re.escape(restaurant.name), 'Soy Sabi',result.reply)
     if result.action=='handoff' or re.search(r'(?i)(?:(?:te|le) (?:paso|pase|pasaré|pasare|puedo pasar)|pasar (?:la|esta) conversaci[oó]n).{0,60}(?:due[nñ]o|encargad[oa]|humano)',result.reply):
         result.action='continue'
-        result.reply=f'No tengo ese dato verificado de {restaurant.name} ni un canal humano confirmado para consultarlo por ti. Puedo ayudarte con la información que sí está registrada.'
+        result.reply=f'Eso no lo tengo a mano sobre {restaurant.name}, y desde aquí no puedo consultarlo con el local. Si quieres, te ayudo con el menú, los precios o tu pedido.'
     return result
 
 
@@ -242,7 +249,7 @@ async def run_agent(db: AsyncSession, restaurant: Restaurant, conversation: Conv
 
     if re.search(r'\b(horarios?|abierto|atienden|abren|cierran)\b',incoming,re.I):
         hours=(restaurant.opening_hours or '').strip()
-        return AgentResult(reply=(f'El horario registrado de {restaurant.name} es: {hours}. Confírmalo con el local antes de ir.' if hours else f'No tengo un horario verificado de {restaurant.name}. No tengo un contacto humano confirmado para consultarlo por ti.'),state=json.loads(conversation.state_json or '{}'))
+        return AgentResult(reply=(f'{restaurant.name} atiende en este horario: {hours}. Igual te recomiendo confirmarlo con el local antes de ir.' if hours else f'No tengo el horario de {restaurant.name}, y desde aquí no puedo consultarlo con el local. Te recomiendo confirmarlo directo con ellos.'),state=json.loads(conversation.state_json or '{}'))
     if settings.agent_mock_mode or not settings.anthropic_api_key:
         return guard_representation(run_mock_agent(restaurant, items, conversation, incoming, history),restaurant)
     customer = await db.get(Customer, conversation.customer_id)
@@ -250,8 +257,10 @@ async def run_agent(db: AsyncSession, restaurant: Restaurant, conversation: Conv
     contact = await memory.get(db, customer.phone) if customer else None
     known = await memory.usable_name(db, (contact.name if contact else None) or (customer.name if customer else ""))
     general_topic = (contact.last_topic if contact else '') or ''
+    seen = getattr(contact, 'seen_before', None) if contact else None
+    talked_recently = bool(seen and utcnow() - seen <= GREETING_GAP)
     return guard_representation(await run_llm_agent(restaurant, items, conversation, history, incoming, known,
-                                                    general_topic),restaurant)
+                                                    general_topic, talked_recently),restaurant)
 
 
 def _llm_messages(history: list[tuple[str, str]], incoming: str) -> list[dict]:
@@ -273,7 +282,8 @@ def _llm_messages(history: list[tuple[str, str]], incoming: str) -> list[dict]:
 async def run_llm_agent(restaurant: Restaurant, items: list[MenuItem],
                         conversation: Conversation,
                         history: list[tuple[str, str]], incoming: str,
-                        customer_name: str = "", general_topic: str = "") -> AgentResult:
+                        customer_name: str = "", general_topic: str = "",
+                        talked_recently: bool = False) -> AgentResult:
     import anthropic
 
     state = json.loads(conversation.state_json or "{}")
@@ -298,6 +308,9 @@ async def run_llm_agent(restaurant: Restaurant, items: list[MenuItem],
                     "Interpreta mensajes cortos o ambiguos («ese», «y nacional?») a la luz del menú "
                     "y pregunta con naturalidad qué se le antoja; nunca contestes pidiendo que repita "
                     "sin ofrecer nada.")
+    if inbound_count <= 1 and talked_recently:
+        context += ("\nEl cliente ya venía hablando contigo hace un momento y ya lo saludaste: no lo "
+                    "vuelvas a saludar ni a presentarte; ve directo a lo que pide.")
     if general_topic:
         context += (f"\nÚltimo tema de la conversación general con Sabi: {general_topic}. "
                     "Úsalo para entender referencias cortas; no lo repitas literalmente al cliente.")

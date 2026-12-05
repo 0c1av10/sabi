@@ -289,4 +289,4 @@ async def local_options(db, city: str, phone: str = "", fees: bool = False, only
                 f"sin delivery a {name} confirmado todavía (el local confirma cobertura y costo "
                 f"al aprobar el pedido):\n{unsure}")
     example = hits[0][0].name if hits else unconfirmed[0].name
-    return text + f"\n\n¿En cuál quieres pedir? Dime, por ejemplo, «quiero pedir en {example}»."
+    return text + f"\n\n¿Cuál te provoca? Escríbeme, por ejemplo, «quiero pedir en {example}» y arrancamos."

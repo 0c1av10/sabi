@@ -18,7 +18,7 @@ async def test_chinese_constraint_with_unrelated_catalog(Session):
         db.add_all([Restaurant(name='Criollo de prueba',slug='fixture-criollo',pin='test-only',tagline='Pollo a la brasa y cocina criolla'),Restaurant(name='Arepas de prueba',slug='fixture-arepas',pin='test-only',tagline='Arepas y pastelitos')])
         await db.commit()
         r=await concierge.recommendations(db,body='Me interesa algo de comida china')
-        assert 'No tengo un local de comida china verificado' in r
+        assert 'no tengo locales de comida china' in r
         assert 'Te sugiero' not in r and 'armo el pedido' not in r
 
 @pytest.mark.parametrize('body',['comida rica','comida sabrosa','comida saludable'])
@@ -50,7 +50,7 @@ async def test_constraint_not_bypassed_by_multiple_product_matches(Session,monke
         db.add(Restaurant(name='Local fixture',slug='fixture',pin='test-only',tagline='Cocina criolla'))
         await db.commit()
         reply,_=await concierge.reply(db,'Me interesa algo de comida china')
-        assert 'No tengo un local de comida china verificado' in reply
+        assert 'no tengo locales de comida china' in reply
 
 def test_normal_menu_transfer_is_not_handoff():
     from app.agent import guard_representation,AgentResult
@@ -91,7 +91,7 @@ async def test_consolidated_screenshot_routing(Session,monkeypatch):
         assert (await concierge.reply(db,'Sabi','111'))[0]=='Aquí estoy. ¿En qué te ayudo?'
         assert await webhook._events_route(db,'111','Me interesa algo de comida china') is None
         rest,_,reply=await webhook._resolve(db,'111','Me interesa algo de comida china')
-        assert rest is None and 'No tengo un local de comida china verificado' in reply
+        assert rest is None and 'no tengo locales de comida china' in reply
         assert (await memory.get(db,'111')).name=='Ana'
         # Restaurant topic supersedes the stale cinema session, without deleting old facts.
         assert not await w.wants_cinema(db,'111','Búscala')

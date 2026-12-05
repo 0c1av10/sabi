@@ -206,6 +206,9 @@ async def note(db: AsyncSession, phone: str, body: str = "", profile_name: str =
                 c.name, c.name_source = profile, "profile"
         if topic:
             c.last_topic = topic[:80]
+        if body and not hasattr(c, "seen_before"):
+            # When this person last wrote before the message being handled (None: first time).
+            c.seen_before = c.last_seen
         c.last_seen = utcnow()
         await db.commit()
         return c

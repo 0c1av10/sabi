@@ -1,10 +1,13 @@
-"""Per-user, 30-minute explicit task state. No inferred tastes or external search."""
+"""Per-user explicit task state, kept for MEMORY_WINDOW. No inferred tastes or external search."""
 import re
 from datetime import datetime,timedelta
 from sqlalchemy import String,DateTime,select,delete
 from sqlalchemy.orm import Mapped,mapped_column
 from .models import Base,utcnow
 from .whatsapp import digits
+
+# How long Sabi keeps the city, business or topic of a chat after the last message.
+MEMORY_WINDOW=timedelta(hours=12)
 
 class ConversationFocus(Base):
     __tablename__='conversation_focus'
@@ -28,7 +31,7 @@ async def get(db,phone,now=None):
 
 async def save(db,phone,*,domain,entity='',city='',platform='',now=None):
     now=now or utcnow()
-    values=dict(phone=digits(phone),domain=domain[:30],entity=entity[:100],city=city[:100],platform=platform[:80],updated_at=now,expires_at=now+timedelta(minutes=30))
+    values=dict(phone=digits(phone),domain=domain[:30],entity=entity[:100],city=city[:100],platform=platform[:80],updated_at=now,expires_at=now+MEMORY_WINDOW)
     if not values['phone']:raise ValueError('phone required')
     dialect=db.bind.dialect.name
     if dialect=='postgresql':from sqlalchemy.dialects.postgresql import insert
