@@ -257,7 +257,7 @@ async def run_agent(db: AsyncSession, restaurant: Restaurant, conversation: Conv
     contact = await memory.get(db, customer.phone) if customer else None
     known = await memory.usable_name(db, (contact.name if contact else None) or (customer.name if customer else ""))
     general_topic = (contact.last_topic if contact else '') or ''
-    seen = getattr(contact, 'seen_before', None) if contact else None
+    seen = memory.seen_before(db, customer.phone) if customer else None
     talked_recently = bool(seen and utcnow() - seen <= GREETING_GAP)
     return guard_representation(await run_llm_agent(restaurant, items, conversation, history, incoming, known,
                                                     general_topic, talked_recently),restaurant)
