@@ -18,13 +18,14 @@ from .event_models import EventMessage, EventSession
 from .event_service import get_or_create_session, recent_user_messages
 from .event_whatsapp import EVENTS_INTENT
 from .models import utcnow
+from .conversation_focus import MEMORY_WINDOW
 from .whatsapp import digits, send_whatsapp_message
 
 _TAG = re.compile(r'\[sabi:cine\]', re.I)
 _OTHER = re.compile(r'\[sabi:(?!cine\])[a-z0-9-]+\]', re.I)
 _INTENT = re.compile(r'\b(cine|cines|cinex|cinepic|cines\s*unidos|supercines|gran\s*cine|cartelera\s+de\s+cine|pel[ií]culas?)\b', re.I)
 _NAMESPACE = uuid.UUID('932de586-6a60-4c01-9018-0dfd4f872385')
-UNAVAILABLE = 'No logré verificar los horarios de esa consulta. No tengo una cartelera confirmada para mostrarte.'
+UNAVAILABLE = 'No pude conseguir esos horarios ahorita, y prefiero no darte una cartelera que no esté confirmada. ¿Quieres que lo intente con otro cine o con otro día?'
 SYSTEM = '''Eres Sabi. Habla en español de Venezuela, cercano, breve, sin discurso legal.
 Pregunta una sola cosa que falte usando «qué te gustaría» cuando sea natural. Usa ciudad,
 fecha y gustos que el usuario ya compartió en esta conversación, sin volver a pedirlos.
@@ -77,7 +78,7 @@ async def wants_cinema(db, phone: str, body: str) -> bool:
     followup=concierge._plain(body).strip(' ¡!¿?.,')
     if not re.fullmatch(r'(?:y )?(?:hoy|manana|pasado manana|mas tarde|en la noche|que me recomiendas|que horarios hay|a que hora|[0-2]?\d(?::[0-5]\d)?(?: ?(?:am|pm))?)',followup):return False
     session = await db.get(EventSession, session_id_for(phone))
-    return bool(session and session.updated_at >= utcnow() - timedelta(minutes=30))
+    return bool(session and session.updated_at >= utcnow() - MEMORY_WINDOW)
 
 
 def local_now():
@@ -143,7 +144,7 @@ async def run_cinema_agent(message: str, *, history=None, client=None, llm=None)
     question = midnight_question(message)
     if question:
         return question
-    messages = [{'role': r, 'content': t} for r, t in (history or [])[-8:]]
+    messages = [{'role': r, 'content': t} for r, t in (history or [])[-12:]]
     # Keep adjacent roles legal even after a failed prior request.
     messages.append({'role': 'user', 'content': _TAG.sub(' ', message).strip()[:settings.cinema_max_message_chars]})
     merged = []
@@ -260,14 +261,15 @@ async def handle_cinema_whatsapp(db, phone: str, body: str, external_id=None) ->
         text = 'Vamos un poco rápido. Intenta de nuevo en un rato.'
     else:
         rows = (await db.execute(select(EventMessage).where(EventMessage.session_id == session.id,
-            EventMessage.created_at >= utcnow() - timedelta(minutes=30)).order_by(EventMessage.id.desc()).limit(8))).scalars().all()
-        history = [(m.role, m.body) for m in reversed(rows)]
+            EventMessage.created_at >= utcnow() - MEMORY_WINDOW).order_by(EventMessage.id.desc()).limit(12))).scalars().all()
+        # "Olvida el contexto" dates the session to 1970: its earlier turns are not reused.
+        history = [(m.role, m.body) for m in reversed(rows)] if session.updated_at >= utcnow() - MEMORY_WINDOW else []
         db.add(EventMessage(session_id=session.id, role='user', body=body[:settings.cinema_max_message_chars], external_id=external_id))
         await db.commit()
         query=body+(f'\nCiudad explícita para esta consulta: {task_city}.' if task_city else '')
         text = await run_cinema_agent(query, history=history)
         if text==UNAVAILABLE and task_city:
-            text=f'No logré verificar la cartelera de cine en {task_city}. No tengo horarios confirmados para mostrarte.'
+            text=f'No pude conseguir la cartelera de cine en {task_city} ahorita, y prefiero no darte horarios que no estén confirmados. ¿Te ayudo mientras tanto con dónde comer allí?'
         current=await focus.get(db,phone)
         if not current or current.domain!='cinema' or current.updated_at!=focus_version:
             logging.getLogger('sabi.cinema').info('cinema_reply_superseded')

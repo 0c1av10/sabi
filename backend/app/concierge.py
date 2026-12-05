@@ -86,10 +86,10 @@ async def food_in_city(db,phone,city,kind=''):
     matching=[r for r in hits if await _serves(db,r,kind)] if kind else hits
     if matching:return await venezuela.local_options(db,name,phone,only=matching)
     if not hits:
-        return (f'En {name} no tengo locales'+(f' de {label}' if kind else '')+' verificados. '
-                'No voy a usar opciones de otra ciudad. ¿Tienes un local o enlace oficial de allí que quieras revisar?')
-    return (f'En {name} no tengo locales de {label} verificados. Sí te puedo atender allí con:\n'
-            +'\n'.join(f'• *{r.name}*' for r in hits)+'\n\n¿Quieres ver el menú de alguno?')
+        return (f'Por ahora no tengo locales'+(f' de {label}' if kind else '')+f' en {name} con los que pueda atenderte, '
+                'y no te quiero mandar a uno de otra ciudad. Si conoces alguno de allá, pásame su nombre o su enlace oficial y lo reviso.')
+    return (f'En {name} no tengo locales de {label}, pero sí te puedo atender allí con:\n'
+            +'\n'.join(f'• *{r.name}*' for r in hits)+'\n\n¿Te muestro el menú de alguno?')
 
 
 def cuisine_request(body):
@@ -154,13 +154,13 @@ async def recommendations(db: AsyncSession, pick: int = 2, body: str = "", phone
         if venezuela.find_city(city):return await food_in_city(db,phone,city,food_kind(body))
         local=await venezuela.local_options(db,city,phone)
         if local:return local
-        return f'Buscas comida en {city}. No tengo un filtro geográfico verificado para recomendarte locales allí. ¿Tienes un local o enlace oficial que quieras revisar?'
+        return f'Todavía no tengo locales en {city} para recomendarte. Si conoces alguno, pásame su nombre o su enlace oficial y lo reviso.'
     from .visibility import public_condition
     rows = (await db.execute(select(Restaurant).where(public_condition())
                              .order_by(Restaurant.id))).scalars().all()
     if not rows:
         requested,unknown=cuisine_request(body)
-        if requested or unknown:return "No tengo opciones verificadas que coincidan con esa cocina en el catálogo actual. La búsqueda web automática aún no está conectada."
+        if requested or unknown:return "Ahorita no tengo locales con esa comida. ¿Te provoca otra cosa?"
         return ("Todavía no tengo locales para recomendarte por aquí, pero cuéntame qué se te antoja "
                 "y lo tengo en cuenta. 😊 Si buscas entradas para un evento, dímelo y te ayudo.")
     # Cuisine requests must match verified available menu evidence, never random cuisine.
@@ -168,13 +168,13 @@ async def recommendations(db: AsyncSession, pick: int = 2, body: str = "", phone
         menus=(await db.execute(select(MenuItem).where(MenuItem.available.is_(True)))).scalars().all()
         italian_ids={m.restaurant_id for m in menus if (re.fullmatch(r'(pizzas?|pastas?|risottos?|ravioli|lasagna|lasana|gnocchi|panini)',_plain(m.category or '').strip()) or (re.match(r'^(pizza|pasta|risotto|ravioli|lasagna|lasana|gnocchi|panini)\b',_plain(m.name).strip()) and 'sushi' not in _plain(m.name)))}
         rows=[r for r in rows if r.id in italian_ids]
-        if not rows:return 'No tengo un menú italiano verificado en el catálogo actual. No te voy a recomendar otro tipo de comida como si fuera italiana.'
+        if not rows:return 'Ahorita no tengo comida italiana en los locales que atiendo, y no te quiero vender otra cosa como si lo fuera. ¿Te provoca otra cosa?'
     requested,unknown=cuisine_request(body)
-    if unknown:return '¿Qué tipo de cocina te gustaría? No tengo clara esa preferencia y prefiero no sustituirla por otra.'
+    if unknown:return '¿Qué tipo de comida te provoca? Así te recomiendo algo que de verdad te guste.'
     if requested and requested!='italiana':
         exact=re.compile(r'\b(?:'+ '|'.join(CUISINES[requested])+r')\b')
         rows=[r for r in rows if exact.search(_plain(r.tagline or ''))]
-        if not rows:return f'No tengo un local de comida {requested} verificado en el catálogo actual. No te voy a recomendar otro tipo de comida como si coincidiera. La búsqueda web automática aún no está conectada.'
+        if not rows:return f'Ahorita no tengo locales de comida {requested}, y no te quiero vender otra cosa como si lo fuera. ¿Te provoca otra cosa?'
     chosen = list(rows) if wants_full_catalog(body) else random.sample(rows, min(pick, len(rows)))
     if phone and chosen:
         await memory.set_topic(db, phone, "recomendación de locales: " + ", ".join(r.name for r in chosen))
@@ -182,9 +182,11 @@ async def recommendations(db: AsyncSession, pick: int = 2, body: str = "", phone
     for r in chosen:
         tag = ""  # A catalog tagline is not verified geographic or service coverage.
         lines.append(f"• *{r.name}*" + (f" — {tag}" if tag else ""))
-    return ("Estas son opciones del catálogo actual, sin confirmar su ubicación ni disponibilidad para tu zona:\n" + "\n".join(lines) +
-            "\n\n¿Qué local te gustaría consultar?")
+    return ("Te dejo estas opciones (cada local confirma si llega a tu zona):\n" + "\n".join(lines) +
+            "\n\n¿Cuál te provoca?")
 
+
+THANKS = re.compile(r"^\W*(?:(?:ok|okey|listo|dale|perfecto|chevere|excelente|genial)[\s,!.]+)?(?:muchas\s+|mil\s+)?gracias(?:\s+(?:sabi|amigo|amiga|chamo|chama))?(?:[\s,!.]+(?:muy\s+amable|eres\s+lo\s+maximo))?\W*$")
 
 GREETING = re.compile(
     r"^\W*(?:hola+|holi+|olis+|ola|hello|hey+|hi|"
@@ -225,6 +227,8 @@ async def reply(db: AsyncSession, body: str, phone: str = "") -> tuple[str, bool
     if said and len(body.split()) <= 6:
         return (f"¡Mucho gusto, {memory.display_name(said)}! 😊 Ya me quedo con tu nombre. "
                 "¿Qué se te antoja hoy: comida, entradas o una clase de boxeo?"), False
+    if THANKS.match(_plain(body).strip()):
+        return f"¡De nada{', ' + memory.display_name(name) if name else ''}! Aquí estoy si necesitas algo más.", False
     if rejects_domain(body):
         return '¿Quieres seguir con cine, buscar comida o hacer otra consulta?',False
     if ambiguous_recommendation(body):

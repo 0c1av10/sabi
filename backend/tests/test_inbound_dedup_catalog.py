@@ -70,7 +70,7 @@ async def test_italian_no_verified_menu_no_random_substitute(Session):
         r=Restaurant(name='Pollo',slug='pollo',pin='test');db.add(r);await db.flush()
         db.add(MenuItem(restaurant_id=r.id,name='Pollo asado',category='Comida',price=10,available=True));await db.commit()
         text,_=await concierge.reply(db,'Me interesa comida italiana')
-        assert 'No tengo un menú italiano verificado' in text and '•' not in text
+        assert 'no tengo comida italiana' in text and '•' not in text
 
 @pytest.mark.asyncio
 async def test_meta_duplicate_before_all_routes(client,monkeypatch):

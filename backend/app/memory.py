@@ -206,12 +206,20 @@ async def note(db: AsyncSession, phone: str, body: str = "", profile_name: str =
                 c.name, c.name_source = profile, "profile"
         if topic:
             c.last_topic = topic[:80]
+        if body:
+            # When this person last wrote before the message being handled (None: first time),
+            # kept on the DB session so later lookups in the same request still see it.
+            db.info.setdefault("seen_before", {}).setdefault(key, c.last_seen)
         c.last_seen = utcnow()
         await db.commit()
         return c
     except Exception:  # noqa: BLE001
         await db.rollback()
         return None
+
+
+def seen_before(db: AsyncSession, phone: str) -> datetime | None:
+    return db.info.get("seen_before", {}).get(digits(phone))
 
 
 async def set_topic(db: AsyncSession, phone: str, topic: str) -> None:

@@ -8,10 +8,10 @@ async def test_durable_expiry_isolation_and_forget(Session):
     async with Session() as db:
         await f.save(db,'111',domain='shopping',entity='laptop Dell',platform='Yummy Marketplace',now=now)
     async with Session() as db:
-        row=await f.get(db,'111',now=now+timedelta(minutes=29))
+        row=await f.get(db,'111',now=now+timedelta(hours=11,minutes=59))
         assert row.entity=='laptop Dell' and row.platform=='Yummy Marketplace'
         assert await f.get(db,'222',now=now) is None
-        assert await f.get(db,'111',now=now+timedelta(minutes=30)) is None
+        assert await f.get(db,'111',now=now+timedelta(hours=12)) is None
         await f.forget(db,'111')
         assert await f.get(db,'111',now=now) is None
 

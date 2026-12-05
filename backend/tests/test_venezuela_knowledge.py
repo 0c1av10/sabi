@@ -103,9 +103,9 @@ async def test_uncovered_city_still_refuses_to_invent(Session, sent):
     async with Session() as db:
         await _catalog(db)
         reply = await webhook._events_route(db, "111", "Quiero comida en Valencia")
-        assert reply.startswith("En Valencia no tengo locales verificados.") and "NACIONAL" not in reply
+        assert reply.startswith("Por ahora no tengo locales en Valencia") and "NACIONAL" not in reply
         text = await concierge.recommendations(db, body="Quiero comida en Caracas")
-        assert "no tengo locales verificados" in text and "NACIONAL" not in text
+        assert "no tengo locales" in text and "NACIONAL" not in text
 
 
 # Real conversation: after the city, the customer names the business ("Y nacional ?").
@@ -549,15 +549,15 @@ async def test_owner_sequence_keeps_the_city_through_food_and_cinema(Session, se
     async with Session() as db:
         await _catalog(db)
         step1 = await say(db, "Estoy buscando dónde comer en Cumaná. Solo quiero información, no hagas pedidos ni reservas.")
-        assert step1.startswith("En Cumaná no tengo locales verificados.")
+        assert step1.startswith("Por ahora no tengo locales en Cumaná")
         assert "NACIONAL" not in step1
         step2 = await say(db, "¿Y pizza?")
-        assert step2.startswith("En Cumaná no tengo locales de pizza verificados.")
+        assert step2.startswith("Por ahora no tengo locales de pizza en Cumaná")
         step3 = await say(db, "Mejor en Lechería.")
-        assert step3.startswith("En Lechería no tengo locales de pizza verificados.")
+        assert step3.startswith("En Lechería no tengo locales de pizza, pero")
         assert "*NACIONAL Restaurante*" in step3 and "$" not in step3
         step4 = await say(db, "Ahora quiero ver qué hay en el cine allí. Solo consulta, no compres entradas.")
-        assert step4 == "No logré verificar la cartelera de cine en Lechería. No tengo horarios confirmados para mostrarte."
+        assert step4.startswith("No pude conseguir la cartelera de cine en Lechería")
         assert "Ciudad explícita para esta consulta: Lechería." in queries[0]
 
 
