@@ -144,7 +144,7 @@ async def run_cinema_agent(message: str, *, history=None, client=None, llm=None)
     question = midnight_question(message)
     if question:
         return question
-    messages = [{'role': r, 'content': t} for r, t in (history or [])[-8:]]
+    messages = [{'role': r, 'content': t} for r, t in (history or [])[-12:]]
     # Keep adjacent roles legal even after a failed prior request.
     messages.append({'role': 'user', 'content': _TAG.sub(' ', message).strip()[:settings.cinema_max_message_chars]})
     merged = []
@@ -262,7 +262,8 @@ async def handle_cinema_whatsapp(db, phone: str, body: str, external_id=None) ->
     else:
         rows = (await db.execute(select(EventMessage).where(EventMessage.session_id == session.id,
             EventMessage.created_at >= utcnow() - MEMORY_WINDOW).order_by(EventMessage.id.desc()).limit(12))).scalars().all()
-        history = [(m.role, m.body) for m in reversed(rows)]
+        # "Olvida el contexto" dates the session to 1970: its earlier turns are not reused.
+        history = [(m.role, m.body) for m in reversed(rows)] if session.updated_at >= utcnow() - MEMORY_WINDOW else []
         db.add(EventMessage(session_id=session.id, role='user', body=body[:settings.cinema_max_message_chars], external_id=external_id))
         await db.commit()
         query=body+(f'\nCiudad explícita para esta consulta: {task_city}.' if task_city else '')
