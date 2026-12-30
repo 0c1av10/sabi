@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { api } from "../lib/api";
 
 const links = [
   ["/pedidos", "Pedidos"],
@@ -13,6 +14,19 @@ const links = [
 
 export default function Nav() {
   const path = usePathname();
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  async function logout() {
+    setLoggingOut(true);
+    try {
+      await api("/auth/logout", { method: "POST" });
+      localStorage.removeItem("sabi_token");
+      window.location.replace("/login");
+    } catch {
+      setLoggingOut(false);
+      window.alert("No se pudo cerrar la sesión. Inténtalo de nuevo.");
+    }
+  }
   const [restaurant, setRestaurant] = useState<{ name: string; logo_url: string; brand_color: string } | null>(null);
   useEffect(() => {
     if (path === "/" || path === "/login" || path.startsWith("/eventos")) return;
@@ -33,10 +47,7 @@ export default function Nav() {
         </Link>
         {path !== "/login" && (
           <button className="ml-auto min-h-11 px-3 text-sm text-stone-600 md:hidden"
-            onClick={() => {
-              localStorage.removeItem("sabi_token");
-              window.location.replace("/login");
-            }}>
+            disabled={loggingOut} onClick={logout}>
             Salir
           </button>
         )}
