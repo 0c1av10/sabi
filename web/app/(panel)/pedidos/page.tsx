@@ -134,7 +134,7 @@ export default function Pedidos() {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_300px]">
         <section>
           <div className="mb-4 flex gap-2 text-sm" role="tablist">
             {([["pending", `Por aprobar (${pending.length})`], ["today", `Atendidos hoy (${decidedToday.length})`]] as const).map(([k, label]) => (
@@ -157,7 +157,7 @@ export default function Pedidos() {
               <div className="space-y-4">
                 {pending.map((o) => (
                   <div key={o.id} className="rounded-xl border-2 border-amber-300 bg-white p-4 shadow-sm">
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3 md:flex-nowrap">
                       <div>
                         <p className="font-semibold">Pedido #{o.id} — {money(o.total)}
                           {!!o.delivery_fee && <span className="ml-2 text-xs font-normal text-stone-500">incluye delivery{o.delivery_zone ? ` ${o.delivery_zone}` : ""} {price(o.delivery_fee)}</span>}</p>
@@ -202,7 +202,7 @@ export default function Pedidos() {
                         Editar y aprobar
                       </button>
                       {rejecting === o.id ? (
-                        <span className="flex items-center gap-2">
+                        <span className="flex flex-wrap items-center gap-2">
                           <input className="rounded border p-1 text-sm" placeholder="Motivo"
                                  value={reason} onChange={(e) => setReason(e.target.value)} />
                           <button onClick={() => act(o.id, "reject", { reason })}
@@ -232,7 +232,7 @@ export default function Pedidos() {
                 const [label, cls] = statusStyle[o.status] || [o.status, "bg-stone-100 text-stone-700"];
                 return (
                   <div key={o.id} className="rounded-xl border bg-white p-4">
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3 md:flex-nowrap">
                       <div>
                         <p className="font-semibold">Pedido #{o.id} — {money(o.total)}</p>
                         <p className="text-sm text-stone-500">

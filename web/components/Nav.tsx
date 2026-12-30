@@ -25,16 +25,29 @@ export default function Nav() {
   if (path === "/") return null;
 
   return (
-    <nav className="border-b bg-white">
+    <nav className="panel-safe border-b bg-white max-md:sticky max-md:top-0 max-md:z-20 max-md:pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex max-w-6xl items-center gap-6 p-4">
-        <Link href="/" className="flex items-center gap-2 text-lg font-bold text-emerald-700">
+        <Link href="/" className="flex min-w-0 items-center gap-2 text-lg font-bold text-emerald-700">
           {restaurant?.logo_url && <img src={restaurant.logo_url} alt="" className="h-7 w-7 rounded-lg object-contain" />}
-          <span>{restaurant?.name || "Sabi"}</span>
+          <span className="truncate">{restaurant?.name || "Sabi"}</span>
         </Link>
-        <div className="ml-auto flex items-center gap-5">
+        {path !== "/login" && (
+          <button className="ml-auto min-h-11 px-3 text-sm text-stone-600 md:hidden"
+            onClick={() => {
+              localStorage.removeItem("sabi_token");
+              window.location.replace("/login");
+            }}>
+            Salir
+          </button>
+        )}
+        <div className={`ml-auto items-center md:flex md:gap-5 ${path === "/login" ? "hidden" :
+          "panel-safe fixed inset-x-0 bottom-0 grid grid-cols-5 border-t bg-white pb-[env(safe-area-inset-bottom)] md:static md:border-0 md:pb-0"}`}>
           {links.map(([href, label]) => (
-            <Link key={href} href={href} className={`text-sm hover:text-stone-900 ${path === href ? "font-medium text-stone-900" : "text-stone-600"}`}>
-              {label}
+            <Link key={href} href={href} aria-current={path === href ? "page" : undefined}
+              className={`flex min-h-14 items-center justify-center text-xs hover:text-stone-900 md:min-h-0 md:text-sm ${path === href ? "font-medium text-stone-900 max-md:bg-emerald-50 max-md:text-emerald-800" : "text-stone-600"}`}>
+              {href === "/config" ? (
+                <><span className="md:hidden">Ajustes</span><span className="hidden md:inline">{label}</span></>
+              ) : label}
             </Link>
           ))}
         </div>
