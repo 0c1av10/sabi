@@ -32,3 +32,31 @@ body { @apply bg-stone-50 text-stone-900 antialiased; }
 @media (prefers-reduced-motion: reduce) {
   .mascot-bob, .mascot-blink, .mascot-wave { animation: none; }
 }
+
+@media (max-width: 767px) {
+  .panel {
+    overflow-wrap: anywhere;
+  }
+
+  .panel :is(input, select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 16px;
+  }
+
+  .panel :is(button, select, input:not([type="checkbox"], [type="radio"])) {
+    min-height: 44px;
+  }
+}
+
+.panel-safe {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+@media (orientation: landscape) {
+  .panel {
+    padding-left: max(1.5rem, env(safe-area-inset-left));
+    padding-right: max(1.5rem, env(safe-area-inset-right));
+  }
+}

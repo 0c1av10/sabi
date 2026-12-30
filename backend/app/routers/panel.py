@@ -30,6 +30,12 @@ async def login(data: LoginIn, response: Response, db: AsyncSession = Depends(ge
     return {"token": token, "restaurant": RestaurantOut.model_validate(restaurant)}
 
 
+@router.post("/auth/logout")
+async def logout(response: Response):
+    response.delete_cookie(COOKIE_NAME, httponly=True, samesite="lax")
+    return {"ok": True}
+
+
 @router.get("/me", response_model=RestaurantOut)
 async def me(restaurant: Restaurant = Depends(current_restaurant),
              db: AsyncSession = Depends(get_db)):
